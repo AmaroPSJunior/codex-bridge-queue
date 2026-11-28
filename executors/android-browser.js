@@ -32,7 +32,7 @@ async function execute(payload,options,run){
  try{
   const p=validate(payload);
   async function adb(args,timeout=15000){
-   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout},{...options,progress:args.includes('cat')?undefined:options.progress,nonInterruptible:true});
+   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout},{...options,progress:args.some(x=>x==='cat'||x==='dumpsys')?undefined:options.progress,nonInterruptible:true});
    let parsed;try{parsed=JSON.parse(r.stdout);}catch{fail('adb_failed');}
    workspaceReleased=workspaceReleased&&parsed.workspaceReleased===true;
    const info=r.commandResult||{};
@@ -47,7 +47,12 @@ async function execute(payload,options,run){
   if(ip.length!==4||ip.some(x=>x<0||x>255)||!Number.isInteger(port)||port<1||port>65535||!(ip[0]===10||ip[0]===192&&ip[1]===168||ip[0]===172&&ip[1]>=16&&ip[1]<=31))fail('device_unavailable');
   const model=(await adb(['-s',target,'shell','getprop','ro.product.model'])).trim();
   if(model!=='2311DRK48G')fail('device_identity_mismatch');
+  async function requireChromeForeground(){
+   const state=await adb(['-s',target,'shell','dumpsys','activity','activities']);
+   if(!/(?:mResumedActivity|topResumedActivity)[^\\n]*com\\.android\\.chrome(?:\\/|\\s|})/.test(state))fail('chrome_not_foreground');
+  }
   if(p.action==='android.browser.inspect'){
+   await requireChromeForeground();
    const chrome=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
    if(!/^package:\/data\/app\//.test(chrome))fail('chrome_unavailable');
    const temp='/sdcard/codex-bridge-'+crypto.randomUUID()+'.xml';
@@ -69,8 +74,10 @@ async function execute(payload,options,run){
    if(!/^package:\/data\/app\//.test(installed))fail('chrome_unavailable');
    await adb(['-s',target,'shell','am','start','-a','android.intent.action.VIEW','-d',`'${p.url}'`,'-p','com.android.chrome']);
   }else if(p.action==='android.browser.back'){
+   await requireChromeForeground();
    await adb(['-s',target,'shell','input','keyevent','4']);
   }else{
+   await requireChromeForeground();
    const size=(await adb(['-s',target,'shell','wm','size'])).match(/(?:Physical|Override) size:\s*(\d+)x(\d+)/);
    if(!size)fail('screen_size_unavailable');
    const width=Number(size[1]),height=Number(size[2]);
@@ -85,7 +92,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
