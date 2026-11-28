@@ -1,4 +1,4 @@
-<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 42c1a74fdb199e33d8c5febf12bd965c110b9df9c9986023d6365721948aa6ea -->
+<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 770a8342ad55f6b68df574800149db4725942249030ad1f2de875297e9d4ce7e -->
 # Conheça a ponte: apresentação e downloads
 
 Você pede algo ao ChatGPT. Uma fila segura leva o pedido ao celular com Termux. O Codex faz o trabalho e devolve a resposta pelo mesmo caminho. GitHub ou Supabase organizam e transportam as tarefas, como um serviço de entrega.

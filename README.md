@@ -1,4 +1,4 @@
-<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 42c1a74fdb199e33d8c5febf12bd965c110b9df9c9986023d6365721948aa6ea -->
+<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 770a8342ad55f6b68df574800149db4725942249030ad1f2de875297e9d4ce7e -->
 # Ponte remota ChatGPT → Termux → Codex
 
 A ponte entrega seus pedidos ao Codex no Termux e devolve as respostas por GitHub Issues ou Supabase. Pense nela como um serviço de entrega com uma caixa de entrada e um recibo.
