@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {validate,execute}=require('../executors/android-browser');
+const {validate,execute,returnToChatgpt}=require('../executors/android-browser');
 
 function fixture(inspectPage){
  let foreground='com.android.chrome';
@@ -50,4 +50,20 @@ test('idle timeout still returns ChatGPT and reports the stopped action',async()
  assert.equal(envelope.error,'browser_idle_timeout');
  assert.equal(partial.returned_to_chatgpt,true);
  assert.equal(f.getForeground(),'com.openai.chatgpt');
+});
+
+test('ChatGPT return falls back to the fixed launcher and verifies foreground',async()=>{
+ let foreground='com.android.chrome';
+ const calls=[];
+ const adb=async args=>{
+  calls.push(args);
+  if(args.includes('pm')&&args.includes('path'))return 'package:/data/app/chatgpt/base.apk\n';
+  if(args.includes('am')&&args.includes('start')){const e=new Error('launcher intent unavailable');e.code='adb_failed';throw e;}
+  if(args.includes('monkey')){foreground='com.openai.chatgpt';return 'Events injected: 1\n';}
+  if(args.includes('dumpsys'))return 'topResumedActivity: ActivityRecord{abc '+foreground+'/com.example.MainActivity}\n';
+  throw new Error('Unexpected args '+JSON.stringify(args));
+ };
+ assert.equal(await returnToChatgpt(adb,'192.168.0.16:40267'),true);
+ assert.ok(calls.some(args=>args.includes('monkey')&&args.includes('com.openai.chatgpt')));
+ assert.equal(foreground,'com.openai.chatgpt');
 });

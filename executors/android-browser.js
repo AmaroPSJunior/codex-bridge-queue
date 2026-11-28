@@ -104,10 +104,20 @@ async function inspectChromePage(adb){
 async function returnToChatgpt(adb,target){
  const installed=(await adb(['-s',target,'shell','pm','path',CHATGPT_PACKAGE])).trim();
  if(!/^package:\/data\/app\//.test(installed))fail('chatgpt_unavailable');
- await adb(['-s',target,'shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',CHATGPT_PACKAGE]);
- const state=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
- const foreground=state.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes(CHATGPT_PACKAGE+'/'));
- if(!foreground)fail('chatgpt_return_failed');
+ const isForeground=async()=>{
+  const state=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
+  return state.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes(CHATGPT_PACKAGE+'/'));
+ };
+ try{
+  await adb(['-s',target,'shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',CHATGPT_PACKAGE]);
+  if(await isForeground())return true;
+ }catch{}
+ // Some Android launchers do not resolve the package-only MAIN intent. Use the
+ // fixed package's launcher intent, then verify the resumed activity again.
+ try{await adb(['-s',target,'shell','monkey','-p',CHATGPT_PACKAGE,'-c','android.intent.category.LAUNCHER','1']);}
+ catch{fail('chatgpt_return_failed');}
+ if(!await isForeground())fail('chatgpt_return_failed');
+ return true;
 }
 async function waitForChromeContent(adb,inspect,requireForeground,options={}){
  const timeoutMs=Number.isSafeInteger(options.idleTimeoutMs)&&options.idleTimeoutMs>0&&options.idleTimeoutMs<=60000?options.idleTimeoutMs:60000;
