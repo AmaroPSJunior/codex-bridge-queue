@@ -17,7 +17,7 @@ function validate(p){
  if(p.action==='android.browser.open'){
   if(typeof p.url!=='string'||p.url.length>2048)fail('invalid_url');
   let u;try{u=new URL(p.url);}catch{fail('invalid_url');}
-  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)fail('invalid_url');
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||!/^https?:\\/\\/[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:\\/[A-Za-z0-9._~%/-]*)?(?:\\?[A-Za-z0-9._~%=-]*)?$/.test(p.url))fail('invalid_url');
   p={...p,url:u.href};
  }
  if(p.action==='android.browser.tap'&&(!Number.isSafeInteger(p.x)||!Number.isSafeInteger(p.y)||p.x<0||p.y<0))fail('invalid_coordinates');
@@ -46,8 +46,8 @@ async function execute(payload,options,run){
   const list=await adb(['devices','-l']);
   const found=[...list.matchAll(/^((?:\d{1,3}\.){3}\d{1,3}:\d+)\s+device\b.*$/gm)];
   if(found.length!==1)fail(found.length?'multiple_devices':'device_unavailable');
-  const target=found[0][1],ip=target.split(':')[0].split('.').map(Number);
-  if(ip.length!==4||ip.some(x=>x<0||x>255)||!(ip[0]===10||ip[0]===192&&ip[1]===168||ip[0]===172&&ip[1]>=16&&ip[1]<=31))fail('device_unavailable');
+  const target=found[0][1],parts=target.split(':'),port=Number(parts[1]),ip=parts[0].split('.').map(Number);
+  if(ip.length!==4||ip.some(x=>x<0||x>255)||!Number.isInteger(port)||port<1||port>65535||!(ip[0]===10||ip[0]===192&&ip[1]===168||ip[0]===172&&ip[1]>=16&&ip[1]<=31))fail('device_unavailable');
   const model=(await adb(['-s',target,'shell','getprop','ro.product.model'])).trim();
   if(model!=='2311DRK48G')fail('device_identity_mismatch');
   if(p.action==='android.browser.inspect'){
