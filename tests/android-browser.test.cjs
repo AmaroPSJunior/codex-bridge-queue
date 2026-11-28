@@ -34,7 +34,7 @@ test('read opens the page, captures text, and returns ChatGPT to foreground',asy
  assert.equal(page.text,'Oferta de teste R$ 99,90');
  assert.equal(page.returned_to_chatgpt,true);
  assert.equal(f.getForeground(),'com.openai.chatgpt');
- assert.ok(f.calls.some(a=>a.includes('https://www.pernambucanas.com.br/')));
+ assert.ok(f.calls.some(a=>a.some(value=>value.includes('https://www.pernambucanas.com.br/'))));
 });
 
 test('idle timeout still returns ChatGPT and reports the stopped action',async()=>{
