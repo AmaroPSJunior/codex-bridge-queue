@@ -27,6 +27,77 @@ function parseAttrs(s){
   .replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
  return out;
 }
+function connectCdp(url){
+ const WS=require('ws');
+ return new Promise((resolve,reject)=>{
+  const ws=new WS(url,{handshakeTimeout:5000,perMessageDeflate:false,maxPayload:1048576});
+  const pending=new Map();let nextId=1,closed=false;
+  const failPending=error=>{for(const item of pending.values()){clearTimeout(item.timer);item.reject(error);}pending.clear();};
+  ws.on('message',data=>{
+   let message;try{message=JSON.parse(data.toString());}catch{return;}
+   const item=pending.get(message.id);if(!item)return;
+   pending.delete(message.id);clearTimeout(item.timer);
+   if(message.error)item.reject(new Error('devtools_protocol_error'));else item.resolve(message.result);
+  });
+  ws.once('open',()=>{
+   ws.on('close',()=>{closed=true;failPending(new Error('devtools_closed'));});
+   ws.on('error',()=>{if(!closed)failPending(new Error('devtools_closed'));});
+   resolve({send(method,params={}){
+    if(closed)return Promise.reject(new Error('devtools_closed'));
+    const id=nextId++;
+    return new Promise((res,rej)=>{
+     const timer=setTimeout(()=>{pending.delete(id);rej(new Error('devtools_timeout'));},5000);
+     pending.set(id,{resolve:res,reject:rej,timer});
+     try{ws.send(JSON.stringify({id,method,params}),error=>{if(error){pending.delete(id);clearTimeout(timer);rej(new Error('devtools_send_failed'));}});}
+     catch{pending.delete(id);clearTimeout(timer);rej(new Error('devtools_send_failed'));}
+    });
+   },close(){closed=true;failPending(new Error('devtools_closed'));try{ws.close();}catch{}}});
+  });
+  ws.once('error',()=>reject(new Error('devtools_unavailable')));
+  const timer=setTimeout(()=>{try{ws.terminate();}catch{}reject(new Error('devtools_timeout'));},6000);
+  ws.once('open',()=>clearTimeout(timer));
+ });
+}
+async function inspectChromePage(adb){
+ let port=null,clients=[],answer=null,error=null,cleanupFailed=false;
+ try{
+  const forwarded=await adb(['forward','tcp:0','localabstract:chrome_devtools_remote']);
+  port=Number(forwarded.trim().split(/\\s+/).at(-1));
+  if(!Number.isInteger(port)||port<1||port>65535)fail('devtools_unavailable');
+  const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(5000)});
+  if(!response.ok)fail('devtools_unavailable');
+  const targets=await response.json();
+  const pages=Array.isArray(targets)?targets.filter(t=>t&&t.type==='page'&&typeof t.webSocketDebuggerUrl==='string'&&/^https?:/.test(String(t.url||''))):[];
+  if(!pages.length)fail('browser_page_unavailable');
+  if(pages.length>8)fail('too_many_browser_tabs');
+  const visible=[];
+  for(const page of pages){
+   let socket;
+   try{
+    const devtools=new URL(page.webSocketDebuggerUrl);
+    if(!['ws:','wss:'].includes(devtools.protocol)||!/^\\/devtools\\/page\\/[A-Za-z0-9_-]+$/.test(devtools.pathname))continue;
+    socket=await connectCdp('ws://127.0.0.1:'+port+devtools.pathname);clients.push(socket);
+    const state=await socket.send('Runtime.evaluate',{expression:'document.visibilityState',returnByValue:true});
+    if(state?.result?.value==='visible')visible.push({page,socket});
+   }catch{}
+  }
+  if(visible.length!==1)fail(visible.length?'ambiguous_browser_tab':'browser_page_unavailable');
+  const active=visible[0],evaluated=await active.socket.send('Runtime.evaluate',{
+   expression:'(()=>{const t=document.body?.innerText||"";return {title:document.title||"",origin:location.origin,text:t.slice(0,12000),truncated:t.length>12000}})()',
+   returnByValue:true,awaitPromise:true
+  });
+  const value=evaluated?.result?.value;
+  if(!value||typeof value!=='object')fail('browser_page_unavailable');
+  answer={title:String(value.title||'').slice(0,240),origin:String(value.origin||''),text:String(value.text||''),truncated:value.truncated===true};
+ }catch(e){error=e;}
+ finally{
+  for(const client of clients)try{client.close();}catch{}
+  if(port!==null)try{await adb(['forward','--remove','tcp:'+port]);}catch{cleanupFailed=true;}
+ }
+ if(cleanupFailed)fail('cleanup_uncertain');
+ if(error)throw error;
+ return answer;
+}
 async function execute(payload,options,run){
  const results=[];let workspaceReleased=true;
  try{
@@ -56,6 +127,10 @@ async function execute(payload,options,run){
    await requireChromeForeground();
    const chrome=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
    if(!/^package:\/data\/app\//.test(chrome))fail('chrome_unavailable');
+   try{
+    const page=await inspectChromePage(adb);
+    return complete(JSON.stringify({model,browser:'com.android.chrome',source:'chrome_devtools',...page}),results,workspaceReleased);
+   }catch(e){if(e.code==='cleanup_uncertain')throw e;}
    const temp='/sdcard/codex-bridge-'+crypto.randomUUID()+'.xml';
    await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
    let xml='',cleanupFailed=false;
@@ -94,7 +169,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','browser_page_unavailable','too_many_browser_tabs','devtools_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
