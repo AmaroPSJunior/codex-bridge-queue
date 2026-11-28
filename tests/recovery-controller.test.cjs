@@ -14,6 +14,10 @@ assert.match(src,/global_workers==slot_workers/,'the sole global worker must bel
 assert.match(src,/global_health_check_failed/,'duplicate generations must fail closed');
 assert.match(src,/health_failed/,'failed global health must be journaled');
 assert.match(src,/npm","test/,'inactive slot must pass repository tests before promotion');
+assert.match(src,/def progress\(phase,/,'controller must journal live recovery phases');
+for (const phase of ['cloning','dependencies','checking_node','checking_python','tests','promoting','starting_worker','health_check','starting_watchdog','healthy']) {
+  assert.ok(src.includes(`progress(\"${phase}\"`) || src.includes(`progress(\"${phase}\",`), `missing progress phase ${phase}`);
+}
 assert.match(src,/\.local\/bin\/bridge-recover/,'controller must install outside checkout');
 assert.match(src,/\.local\/bin\/bridge-reboot/,'installer must install the one-command reboot outside checkout');
 assert.doesNotMatch(src,/reset","--hard|git clean/,'controller must not destroy local work');

@@ -43,3 +43,8 @@ Atualização, recuperação e execução normal são responsabilidades separada
 ## Watchdog independente
 
 Após validar o slot e certificar o worker único, o recovery inicia o watchdog em modo observação e confirma seu processo. O watchdog mantém auditoria fora dos slots A/B, publica eventos idempotentes no Supabase e não aplica recuperação destrutiva automaticamente. Consultar `watchdog/OPERACAO.md`.
+
+
+## Progresso do reboot
+
+`bridge-reboot` mostra uma barra de progresso com fase atual e tempo decorrido. O avanço acompanha marcos reais do processo: drenagem dos workers, atualização do controlador, clone, dependências, verificações, testes, promoção do slot, inicialização e health check. Enquanto uma operação longa está em andamento, o indicador continua animando. A porcentagem representa os marcos concluídos, não uma previsão de tempo.

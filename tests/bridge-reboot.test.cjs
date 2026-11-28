@@ -16,6 +16,10 @@ assert.match(src,/mkdir -p.*\.cache/,'must create temporary clone parent safely'
 assert.match(src,/bridge-recover\.py" install/,'must refresh independent recovery controller from main');
 assert.match(src,/RECOVER" recover/,'must delegate A\/B validation and promotion to bridge-recover');
 assert.match(src,/RECOVER" status/,'must print final status');
+assert.match(src,/render_progress\(\)/,'must render a dynamic progress bar');
+assert.match(src,/phase_percent\(\)/,'progress must follow recovery milestones');
+assert.match(src,/recovery_phase\(\)/,'recovery display must read the controller journal');
+assert.doesNotMatch(src,/\[\d\/\d\]/,'must remove the static step counter');
 assert.doesNotMatch(src,/kill -KILL|reset --hard|git clean/,'must not use destructive recovery shortcuts');
 assert.match(src,/\[ "\$pid" = "\$\$" \]/,'must compare against the current shell PID');
 assert.doesNotMatch(src,/\[ "\$pid" = "\$" \]/,'must not use a literal dollar sign as PID');

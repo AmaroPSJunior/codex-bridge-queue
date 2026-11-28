@@ -46,22 +46,29 @@ def workers(root=None):
             pass
     return sorted(found)
 
-def validate(root):
+def validate(root,progress=None):
     required=["supabase-worker.js","autostart/supabase-launcher.py","autostart/control-bootstrap.py","package.json"]
     if any(not (root/p).is_file() for p in required):
         raise RuntimeError("invalid_checkout")
+    if progress: progress("checking_node")
     run(["node","--check","supabase-worker.js"],root)
+    if progress: progress("checking_python")
     run([sys.executable,"-m","py_compile","autostart/supabase-launcher.py","autostart/control-bootstrap.py"],root)
+    if progress: progress("tests")
     run(["npm","test"],root)
 
-def prepare(dst):
+
+def prepare(dst,progress=None):
     if dst.exists(): shutil.rmtree(dst)
     dst.parent.mkdir(parents=True,exist_ok=True)
+    if progress: progress("cloning")
     run(["git","clone","--depth=1","--branch","main",REPO,str(dst)],timeout=300)
     # Runtime dependencies belong to the prepared slot; validate and promote only a runnable checkout.
+    if progress: progress("dependencies")
     run(["npm","ci","--omit=dev","--ignore-scripts"],dst,timeout=300)
-    validate(dst)
+    validate(dst,progress=progress)
     return run(["git","rev-parse","HEAD"],dst).stdout.strip()
+
 
 def switch(dst):
     BASE.mkdir(parents=True,exist_ok=True)
@@ -85,14 +92,22 @@ def recover():
         if workers():
             raise RuntimeError("active_worker_present_use_controlled_drain_first")
         dst=SLOTS/("B" if before and before.name=="A" else "A")
-        write_json(STATE/"journal.json",{"phase":"preparing","previous":str(before) if before else None,"target":str(dst),"at":time.time()})
-        sha=prepare(dst)
-        write_json(STATE/"journal.json",{"phase":"validated","previous":str(before) if before else None,"target":str(dst),"sha":sha,"at":time.time()})
+        journal={"previous":str(before) if before else None,"target":str(dst)}
+        def progress(phase,**details):
+            journal.update(details)
+            journal.update({"phase":phase,"at":time.time()})
+            write_json(STATE/"journal.json",journal)
+        progress("preparing")
+        sha=prepare(dst,progress=progress)
+        progress("validated",sha=sha)
+        progress("promoting",sha=sha)
         switch(dst)
         env=os.environ.copy()
         env["CODEX_BRIDGE_DEVICE_ROUTING_V1"]="1"
+        progress("starting_worker",sha=sha)
         p=subprocess.run([sys.executable,str(dst/"autostart/supabase-launcher.py")],cwd=dst,env=env,text=True,capture_output=True,timeout=30)
         if p.returncode: raise RuntimeError("launcher_failed")
+        progress("health_check",sha=sha)
         time.sleep(3)
         data=json.loads(run([sys.executable,str(dst/"autostart/supabase-launcher.py"),"--status"],dst).stdout)
         slot_workers=workers(dst)
@@ -102,19 +117,20 @@ def recover():
         if not healthy:
             # Never certify a checkout-local view while another generation is alive.
             # Fail closed: preserve evidence and do not start another generation here.
-            write_json(STATE/"journal.json",{"phase":"health_failed","failed_sha":sha,"previous":str(before) if before else None,"target":str(dst),"global_worker_pids":global_workers,"slot_worker_pids":slot_workers,"reported_worker_pids":reported,"at":time.time()})
+            progress("health_failed",failed_sha=sha,global_worker_pids=global_workers,slot_worker_pids=slot_workers,reported_worker_pids=reported)
             raise RuntimeError("global_health_check_failed")
         watcher=dst/"watchdog/watchdog.py"
         watcher_pid=None
         if watcher.is_file():
+            progress("starting_watchdog",sha=sha)
             run([sys.executable,str(watcher),"--daemon"],dst,timeout=10)
             time.sleep(1)
             observer=json.loads(run([sys.executable,str(watcher),"--status"],dst,timeout=10).stdout)
             if not observer.get("alive"):
-                write_json(STATE/"journal.json",{"phase":"watchdog_failed","active":str(dst),"sha":sha,"worker_pids":global_workers,"at":time.time()})
+                progress("watchdog_failed",active=str(dst),sha=sha,worker_pids=global_workers)
                 raise RuntimeError("watchdog_start_unconfirmed")
             watcher_pid=observer["pid"]
-        write_json(STATE/"journal.json",{"phase":"healthy","active":str(dst),"sha":sha,"worker_pids":global_workers,"watchdog_pid":watcher_pid,"at":time.time()})
+        progress("healthy",active=str(dst),sha=sha,worker_pids=global_workers,watchdog_pid=watcher_pid)
         status()
     finally:
         os.close(fd)
