@@ -4,7 +4,7 @@
 
 O navegador roda no Poco X6 Pro, e o Termux usa o ADB sem fio local já pareado. O worker só deve aceitar ações tipadas e limitadas; não deve receber shell livre nem abrir uma porta pública no celular.
 
-A versão inicial permite ler apenas rótulos visíveis e limites de elementos da árvore de acessibilidade, abrir uma URL HTTP(S) explícita no Chrome, voltar, rolar e tocar em coordenadas. Digitação e captura de tela não estão habilitadas. Toques só devem ser pedidos para uma ação específica aprovada pelo proprietário; não usar para concluir compra, pagamento, envio, autenticação ou exclusão sem confirmação específica. A inspeção envia até 100 rótulos visíveis ao resultado da tarefa no Supabase; páginas com dados pessoais não devem ser inspecionadas sem autorização explícita.
+A inspeção tenta ler o texto do corpo da aba visível via Chrome DevTools Protocol local (até 12 mil caracteres) e usa a árvore de acessibilidade como fallback, com até 100 rótulos e limites. Também permite abrir uma URL HTTP(S) explícita no Chrome, voltar, rolar e tocar em coordenadas. Digitação e captura de tela não estão habilitadas. Toques só devem ser pedidos para uma ação específica aprovada pelo proprietário; não usar para concluir compra, pagamento, envio, autenticação ou exclusão sem confirmação específica. A inspeção envia até 100 rótulos visíveis ao resultado da tarefa no Supabase; páginas com dados pessoais não devem ser inspecionadas sem autorização explícita.
 
 ## Restrições de rede e dispositivo
 
