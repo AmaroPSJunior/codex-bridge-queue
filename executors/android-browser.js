@@ -48,7 +48,7 @@ async function execute(payload,options,run){
   const model=(await adb(['-s',target,'shell','getprop','ro.product.model'])).trim();
   if(model!=='2311DRK48G')fail('device_identity_mismatch');
   async function requireChromeForeground(){
-   const state=await adb(['-s',target,'shell','dumpsys','activity','activities']);
+   const state=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
    const foreground=state.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes('com.android.chrome/'));
    if(!foreground)fail('chrome_not_foreground');
   }
