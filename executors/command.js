@@ -58,10 +58,11 @@ function directory(root,relative){
 function executeValidated(payload,{cwd,env=process.env,signal,progress,nonInterruptible=false,spawnFn=spawn,timer=setTimeout,clear=clearTimeout}={},prepared){
  let spec,dir;
  try{spec=prepared||validate(payload);dir=directory(cwd,spec.cwd);}catch{return Promise.resolve(envelope({exit_code:null,stdout:'',stderr:'',started_at:null,completed_at:new Date().toISOString(),error_code:'invalid_input'},true));}
+ const outputLimit=Number.isSafeInteger(spec.max_output_bytes)&&spec.max_output_bytes>=MAX_OUTPUT&&spec.max_output_bytes<=524288?spec.max_output_bytes:MAX_OUTPUT;
  const started=new Date().toISOString(),clean=sanitizer(env),output={stdout:'',stderr:''},pending={stdout:'',stderr:''},decoders={stdout:new StringDecoder('utf8'),stderr:new StringDecoder('utf8')};
  let child,reason=null,size=0,settled=false,deadline,grace;
  const promise=new Promise(resolve=>{
-  function emit(stream,line){const safe=clean(line);if(Buffer.byteLength(output.stdout)+Buffer.byteLength(output.stderr)+Buffer.byteLength(safe)+1>MAX_OUTPUT){if(!settled)stop('output_limit');else reason=reason||'output_limit';return;}output[stream]+=safe+'\n';try{progress?.feed(safe+'\n',stream);}catch{}}
+  function emit(stream,line){const safe=clean(line);if(Buffer.byteLength(output.stdout)+Buffer.byteLength(output.stderr)+Buffer.byteLength(safe)+1>outputLimit){if(!settled)stop('output_limit');else reason=reason||'output_limit';return;}output[stream]+=safe+'\n';try{progress?.feed(safe+'\n',stream);}catch{}}
   async function finish(code,released){
    if(settled)return;settled=true;clear(deadline);clear(grace);signal?.removeEventListener('abort',abort);
    for(const stream of ['stdout','stderr']){
@@ -88,7 +89,7 @@ function executeValidated(payload,{cwd,env=process.env,signal,progress,nonInterr
   try{child=spawnFn(executable,args,{cwd:dir,shell:false,stdio:['ignore','pipe','pipe'],env:{PATH:bins.join(path.delimiter),LANG:'C.UTF-8',...(env.TMPDIR?{TMPDIR:env.TMPDIR}:{}),...(['adb','gh','python3'].includes(spec.command)&&env.HOME?{HOME:env.HOME}:{}),...(spec.command==='gh'&&env.GH_TOKEN?{GH_TOKEN:env.GH_TOKEN}:{})}});}catch{reason='unavailable';void finish(null,true);return;}
   for(const stream of ['stdout','stderr'])child[stream].on('data',chunk=>{
    if(settled||reason)return;size+=Buffer.byteLength(chunk);
-   if(size>MAX_OUTPUT){pending.stdout=pending.stderr='';emit('stderr','[saída excedeu limite; restante omitido]');stop('output_limit');return;}
+   if(size>outputLimit){pending.stdout=pending.stderr='';emit('stderr','[saída excedeu limite; restante omitido]');stop('output_limit');return;}
    pending[stream]+=decoders[stream].write(Buffer.from(chunk));let end;
    while((end=pending[stream].indexOf('\n'))>=0){emit(stream,pending[stream].slice(0,end));pending[stream]=pending[stream].slice(end+1);}
   });
