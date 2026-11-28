@@ -9,7 +9,7 @@
 - **Slot validado:** A
 - **Worker validado:** uma única geração
 - **Recovery UX:** `bridge-reboot` com barra dinâmica por marcos e tempo decorrido
-- **Próxima frente:** integrar o reboot tipado acionado pelo GitHub, configurar o segredo da fila e validar no Poco o retorno automático do navegador
+- **Próxima frente:** validar no Poco a entrada controlada no Chrome/Termux e confirmar o retorno automático ao ChatGPT
 
 ## Evidência do marco de recovery
 
@@ -42,3 +42,5 @@ Não transforme este arquivo em um log de eventos. Atualize somente quando um ma
 
 
 - Barra dinâmica de progresso do reboot preparada; falta CI e validação visual no Termux do Poco.
+
+- Entrada limitada no Chrome e teste fixo `Amaro` no Termux em preparação; CI e validação E2E no Poco pendentes.

@@ -11,10 +11,13 @@ function validate(p){
   'android.app.return_chatgpt':['action'],
   'android.browser.back':['action'],
   'android.browser.tap':['action','x','y'],
-  'android.browser.scroll':['action','direction']
+  'android.browser.scroll':['action','direction'],
+  'android.browser.input':['action','text','key'],
+  'android.termux.run_amaro':['action']
  };
  const keys=Object.keys(p),shape=allowed[p.action];
- if(!shape||keys.some(k=>!shape.includes(k))||shape.some(k=>!keys.includes(k)))fail('invalid_input');
+ const required=p.action==='android.browser.input'?['action']:shape;
+ if(!shape||keys.some(k=>!shape.includes(k))||required.some(k=>!keys.includes(k)))fail('invalid_input');
  if(['android.browser.open','android.browser.read'].includes(p.action)){
   if(typeof p.url!=='string'||p.url.length>2048)fail('invalid_url');
   let u;try{u=new URL(p.url);}catch{fail('invalid_url');}
@@ -23,6 +26,11 @@ function validate(p){
  }
  if(p.action==='android.browser.tap'&&(!Number.isSafeInteger(p.x)||!Number.isSafeInteger(p.y)||p.x<0||p.y<0))fail('invalid_coordinates');
  if(p.action==='android.browser.scroll'&&!['up','down'].includes(p.direction))fail('invalid_direction');
+ if(p.action==='android.browser.input'){
+  if(Object.hasOwn(p,'text')&&(typeof p.text!=='string'||p.text.length>4000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(p.text)))fail('invalid_text');
+  if(Object.hasOwn(p,'key')&&!['Enter','Tab','Escape','Backspace','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Space'].includes(p.key))fail('invalid_key');
+  if(!Object.hasOwn(p,'text')&&!Object.hasOwn(p,'key')||p.text===''&&!p.key)fail('invalid_input');
+ }
  return p;
 }
 function parseAttrs(s){
@@ -61,8 +69,8 @@ function connectCdp(url){
   ws.once('open',()=>clearTimeout(timer));
  });
 }
-async function inspectChromePage(adb){
- let port=null,clients=[],answer=null,error=null,cleanupFailed=false;
+async function withVisibleChrome(adb,visit){
+ let port=null,clients=[],value=null,error=null,cleanupFailed=false;
  try{
   const forwarded=await adb(['forward','tcp:0','localabstract:chrome_devtools_remote']);
   port=Number(forwarded.trim().split(/\s+/).at(-1));
@@ -85,13 +93,7 @@ async function inspectChromePage(adb){
    }catch{}
   }
   if(visible.length!==1)fail(visible.length?'ambiguous_browser_tab':'browser_page_unavailable');
-  const active=visible[0],evaluated=await active.socket.send('Runtime.evaluate',{
-   expression:'(()=>{const t=document.body?.innerText||"";return {title:document.title||"",origin:location.origin,text:t.slice(0,12000),truncated:t.length>12000}})()',
-   returnByValue:true,awaitPromise:true
-  });
-  const value=evaluated?.result?.value;
-  if(!value||typeof value!=='object')fail('browser_page_unavailable');
-  answer={title:String(value.title||'').slice(0,240),origin:String(value.origin||''),text:String(value.text||''),truncated:value.truncated===true};
+  value=await visit(visible[0].socket,visible[0].page);
  }catch(e){error=e;}
  finally{
   for(const client of clients)try{client.close();}catch{}
@@ -99,7 +101,72 @@ async function inspectChromePage(adb){
  }
  if(cleanupFailed)fail('cleanup_uncertain');
  if(error)throw error;
- return answer;
+ return value;
+}
+async function inspectChromePage(adb){
+ return withVisibleChrome(adb,async socket=>{
+  const evaluated=await socket.send('Runtime.evaluate',{
+   expression:'(()=>{const t=document.body?.innerText||"";return {title:document.title||"",origin:location.origin,text:t.slice(0,12000),truncated:t.length>12000}})()',
+   returnByValue:true,awaitPromise:true
+  });
+  const value=evaluated?.result?.value;
+  if(!value||typeof value!=='object')fail('browser_page_unavailable');
+  return {title:String(value.title||'').slice(0,240),origin:String(value.origin||''),text:String(value.text||''),truncated:value.truncated===true};
+ });
+}
+const BROWSER_KEY_CODES={Enter:13,Tab:9,Escape:27,Backspace:8,Delete:46,ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39,Home:36,End:35,PageUp:33,PageDown:34,Space:32};
+async function inputChromePage(adb,p){
+ return withVisibleChrome(adb,async socket=>{
+  if(Object.hasOwn(p,'text'))await socket.send('Input.insertText',{text:p.text});
+  if(p.key){
+   const code=BROWSER_KEY_CODES[p.key],key=p.key==='Space'?' ':p.key;
+   await socket.send('Input.dispatchKeyEvent',{type:'keyDown',key,code:p.key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
+   await socket.send('Input.dispatchKeyEvent',{type:'keyUp',key,code:p.key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
+  }
+  let page={title:'',origin:'',text:'',truncated:false};
+  try{
+   const evaluated=await socket.send('Runtime.evaluate',{
+    expression:'(()=>{const t=document.body?.innerText||"";return {title:document.title||"",origin:location.origin,text:t.slice(0,12000),truncated:t.length>12000}})()',
+    returnByValue:true,awaitPromise:true
+   });
+   const value=evaluated?.result?.value;
+   if(value&&typeof value==='object')page={title:String(value.title||'').slice(0,240),origin:String(value.origin||''),text:String(value.text||''),truncated:value.truncated===true};
+  }catch{}
+  return page;
+ });
+}
+function extractTermuxText(xml){
+ const labels=[];
+ for(const match of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
+  const attrs=parseAttrs(match[1]);
+  if(attrs.password==='true'||attrs['visible-to-user']==='false')continue;
+  const label=(attrs.text||attrs['content-desc']||'').trim();
+  if(label)labels.push(label);
+ }
+ const text=labels.join('\n');
+ const marker=text.lastIndexOf('Amaro');
+ return marker>=0?text.slice(marker+5).trim().slice(0,400):'';
+}
+async function dumpTermuxAccessibility(adb,target){
+ const temp='/sdcard/codex-bridge-termux-'+crypto.randomUUID()+'.xml';
+ await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
+ let xml='',cleanupFailed=false;
+ try{xml=await adb(['-s',target,'shell','cat',temp],15000,524288);}
+ finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{cleanupFailed=true;}}
+ if(cleanupFailed)fail('cleanup_uncertain');
+ return xml;
+}
+function assertTermuxReady(xml){
+ let terminal=false,dialog=false;
+ for(const match of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
+  const attrs=parseAttrs(match[1]),cls=attrs.class||'';
+  if(/TerminalView$/.test(cls)&&attrs['visible-to-user']!=='false')terminal=true;
+  if(/Dialog/.test(cls)&&attrs['visible-to-user']!=='false')dialog=true;
+ }
+ if(!terminal||dialog)fail('termux_not_ready');
+}
+async function readTermuxVisibleText(adb,target){
+ return extractTermuxText(await dumpTermuxAccessibility(adb,target));
 }
 async function returnToChatgpt(adb,target){
  const installed=(await adb(['-s',target,'shell','pm','path',CHATGPT_PACKAGE])).trim();
@@ -175,6 +242,43 @@ async function execute(payload,options,run){
    await returnToChatgpt(adb,target);
    return complete(JSON.stringify({model,app:CHATGPT_PACKAGE,returned_to_chatgpt:true}),results,workspaceReleased);
   }
+  if(p.action==='android.termux.run_amaro'){
+   let output='',submitted=false,operationError=null,returned=false,returnError=null;
+   try{
+    const installed=(await adb(['-s',target,'shell','pm','path','com.termux'])).trim();
+    if(!/^package:\/data\/app\//.test(installed))fail('termux_unavailable');
+    await adb(['-s',target,'shell','monkey','-p','com.termux','-c','android.intent.category.LAUNCHER','1']);
+    await (options.sleep?options.sleep(800):new Promise(resolve=>setTimeout(resolve,800)));
+    const termuxState=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
+    if(!termuxState.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes('com.termux/')))fail('termux_not_foreground');
+    assertTermuxReady(await dumpTermuxAccessibility(adb,target));
+    await adb(['-s',target,'shell','input','text','Amaro']);
+    await adb(['-s',target,'shell','input','keyevent','66']);
+    submitted=true;
+    await (options.sleep?options.sleep(500):new Promise(resolve=>setTimeout(resolve,500)));
+    output=await readTermuxVisibleText(adb,target);
+    if(!output)fail('termux_output_unavailable');
+   }catch(e){operationError=e;}
+   try{await returnToChatgpt(adb,target);returned=true;}catch(e){returnError=e;}
+   const partial=JSON.stringify({model,app:'com.termux',command:'Amaro',submitted,visible_text:output,returned_to_chatgpt:returned});
+   if(returnError)return failedResult(returnError.code||'chatgpt_return_failed',results,workspaceReleased,partial);
+   if(operationError)return failedResult(operationError.code||'termux_action_failed',results,workspaceReleased,partial);
+   return complete(partial,results,workspaceReleased);
+  }
+  if(p.action==='android.browser.input'){
+   let page=null,operationError=null,returned=false,returnError=null;
+   try{
+    await requireChromeForeground();
+    const installed=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
+    if(!/^package:\/data\/app\//.test(installed))fail('chrome_unavailable');
+    page=await (options.inputPage||inputChromePage)(adb,p);
+   }catch(e){operationError=e;}
+   try{await returnToChatgpt(adb,target);returned=true;}catch(e){returnError=e;}
+   const partial=JSON.stringify({model,browser:'com.android.chrome',...(page||{}),input_applied:!operationError,returned_to_chatgpt:returned});
+   if(returnError)return failedResult(returnError.code||'chatgpt_return_failed',results,workspaceReleased,partial);
+   if(operationError)return failedResult(operationError.code||'browser_action_failed',results,workspaceReleased,partial);
+   return complete(partial,results,workspaceReleased);
+  }
   if(p.action==='android.browser.read'){
    let page=null,operationError=null,returned=false,returnError=null;
    try{
@@ -235,7 +339,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','browser_page_unavailable','too_many_browser_tabs','devtools_unavailable','adb_failed','browser_idle_timeout','chatgpt_unavailable','chatgpt_return_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_text','invalid_key','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','browser_page_unavailable','too_many_browser_tabs','devtools_unavailable','adb_failed','browser_idle_timeout','chatgpt_unavailable','chatgpt_return_failed','termux_unavailable','termux_output_unavailable','termux_not_ready','termux_not_foreground'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
@@ -244,4 +348,4 @@ function complete(answer,steps,released){
  const result={exit_code:0,stdout:answer,stderr:'',error_code:null,started_at:first.started_at||new Date().toISOString(),completed_at:last.completed_at||new Date().toISOString(),steps};
  return {code:0,executionMode:'command',commandResult:result,stdout:JSON.stringify({status:'completed',answer,error:null,workspaceReleased:released}),stderr:''};
 }
-module.exports={validate,execute,returnToChatgpt,waitForChromeContent};
+module.exports={validate,execute,returnToChatgpt,waitForChromeContent,inspectChromePage,inputChromePage,extractTermuxText,assertTermuxReady};
