@@ -2,14 +2,14 @@
 
 > Snapshot operacional. Deve ser verificado contra GitHub/CI/runtime antes de ser tratado como estado presente.
 
-- **Última verificação:** 2026-10-14
+- **Última verificação:** 2026-11-28
 - **Branch canônica:** `main`
 - **Recovery A/B:** validado em Termux real
 - **Estado observado:** `healthy`
 - **Slot validado:** A
 - **Worker validado:** uma única geração
 - **Recovery UX:** `bridge-reboot`
-- **Próxima frente:** governança operacional e documentação canônica
+- **Próxima frente:** ativar o retorno automático do navegador no Poco e validar o fluxo fim a fim
 
 ## Evidência do marco de recovery
 
@@ -28,7 +28,8 @@ O SHA implantado nessa validação foi `218cb2fd3a6c74489677517d61c8fe3c0fac1af7
 
 ## Pendências conhecidas
 
-- Consolidar governança documental e critérios objetivos de conclusão.
+- PR #69 (`b8088e5`) integrou a retomada após falha e a leitura de página com retorno ao ChatGPT em até 60 segundos sem progresso. A CI passou; ainda falta ativar a versão no Poco e validar no Android.
+- O worker observado no Termux permaneceu vivo, mas não reivindicou a tarefa de navegador depois da falha anterior; a tentativa parada foi cancelada. A ativação da correção requer reinício A/B controlado (`bridge reboot`) antes de novas tarefas.
 - Tratar scripts legados de bootstrap/reparo apenas por migração explícita; não reintroduzir dependência em `~/codex-bridge-main`.
 - Validações que dependem de Android/ADB/veículo continuam sendo E2E separados da CI.
 
