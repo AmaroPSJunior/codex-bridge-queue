@@ -51,18 +51,18 @@ async function execute(payload,options,run){
    const chrome=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
    if(!/^package:\/data\/app\//.test(chrome))fail('chrome_unavailable');
    const temp='/sdcard/codex-bridge-'+crypto.randomUUID()+'.xml';
-   try{
-    await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
-    const xml=await adb(['-s',target,'shell','cat',temp]);
-    const nodes=[];
-    for(const m of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
-     const a=parseAttrs(m[1]);if(a.password==='true'||a['visible-to-user']==='false')continue;
-     const label=(a.text||a['content-desc']||'').trim();
-     if(label)nodes.push({text:label.slice(0,240),bounds:a.bounds||null});
-     if(nodes.length>=100)break;
-    }
-    return complete(JSON.stringify({model,browser:'com.android.chrome',visible_elements:nodes}),results,workspaceReleased);
-   }finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{}}
+   await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
+   let xml='';
+   try{xml=await adb(['-s',target,'shell','cat',temp]);}
+   finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{}}
+   const nodes=[];
+   for(const m of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
+    const a=parseAttrs(m[1]);if(a.password==='true'||a['visible-to-user']==='false')continue;
+    const label=(a.text||a['content-desc']||'').trim();
+    if(label)nodes.push({text:label.slice(0,240),bounds:a.bounds||null});
+    if(nodes.length>=100)break;
+   }
+   return complete(JSON.stringify({model,browser:'com.android.chrome',visible_elements:nodes}),results,workspaceReleased);
   }
   if(p.action==='android.browser.open'){
    const installed=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
@@ -77,8 +77,6 @@ async function execute(payload,options,run){
    if(p.action==='android.browser.tap'){
     if(p.x>=width||p.y>=height)fail('invalid_coordinates');
     await adb(['-s',target,'shell','input','tap',String(p.x),String(p.y)]);
-   }else if(p.action==='android.browser.type'){
-    await adb(['-s',target,'shell','input','text',p.text.replace(/ /g,'%s')]);
    }else{
     const x=Math.floor(width/2),mid=Math.floor(height/2),delta=Math.max(120,Math.floor(height/4));
     const y1=p.direction==='down'?mid-delta:mid+delta,y2=p.direction==='down'?mid+delta:mid-delta;
