@@ -181,6 +181,34 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(self.control.read(self.file), r)
 
 
+    def test_queued_reboot_launches_full_recovery_only_after_drain(self):
+        launched = []
+        self.control.reboot = lambda: launched.append(True)
+        self.control.write(self.file, {'version': 1, 'id': ID, 'command': 'reboot', 'status': 'requested'})
+        self.control.tick()
+        record = self.control.read(self.file)
+        self.control.write(self.control.directory/'ready.json',
+                           {k: record[k] for k in ('id', 'pid', 'nonce')})
+        self.control.tick()
+        self.assertEqual(launched, [True])
+        self.assertTrue(self.control.shutdown_requested)
+        self.assertEqual(self.control.read(self.file)['status'], 'rebooting')
+        self.assertEqual(self.started, [])
+
+    def test_recovery_launch_failure_is_reviewed_not_restarted(self):
+        def fail():
+            raise OSError('synthetic recovery launch failure')
+        self.control.reboot = fail
+        self.control.write(self.file, {'version': 1, 'id': ID, 'command': 'reboot', 'status': 'requested'})
+        self.control.tick()
+        record = self.control.read(self.file)
+        self.control.write(self.control.directory/'ready.json',
+                           {k: record[k] for k in ('id', 'pid', 'nonce')})
+        self.control.tick()
+        self.assertEqual(self.control.read(self.file)['status'], 'needs_review')
+        self.assertFalse(self.control.shutdown_requested)
+        self.assertEqual(len(self.started), 0)
+
 class LockTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

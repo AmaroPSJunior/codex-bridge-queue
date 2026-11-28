@@ -22,3 +22,5 @@ test('reinício local explícito aguarda idle, recibos e fence sem confirmação
  fs.unlinkSync(receipt);ctl.checkpoint(f.state,f.root,123);
  assert.deepEqual(ctl.read(path.join(f.dir,'ready.json')),{id:localId,pid:123,nonce:'local-test'});
 });
+
+test('controle reboot é tipado e checkpoint aguarda confirmação antes de sinalizar',t=>{const f=fixture(t),rebootId='00000000-0000-4000-8000-000000000073';const accepted=ctl.control(f.state,'{"bridge_control":"reboot"}',{id:rebootId});assert.equal(accepted.code,0);const record=ctl.read(path.join(f.dir,rebootId+'.json'));assert.equal(record.command,'reboot');ctl.save(path.join(f.dir,'drain.json'),{id:rebootId,pid:123,nonce:'reboot-test'});ctl.confirm(f.state,rebootId);assert.equal(ctl.checkpoint(f.state,f.root,123),true);assert.deepEqual(ctl.read(path.join(f.dir,'ready.json')),{id:rebootId,pid:123,nonce:'reboot-test'});});
