@@ -1,4 +1,4 @@
-<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 2456d11dd1ee171a5fb1cb30db0e3cf92fcbf0b7ccf50eeaa64fd7a57ddb046e -->
+<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: ecda9000ccaef0a890572fd1427a07fa51f394c9fa9d229416c80e0b8329a321 -->
 # Roteiro de áudio — explicação do projeto
 
 Idioma: português do Brasil. Duração estimada: 45–60 segundos, em ritmo de aproximadamente 150–190 palavras por minuto. Faça um ensaio antes de gravar; a duração depende da voz e das pausas.
