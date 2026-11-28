@@ -31,8 +31,8 @@ async function execute(payload,options,run){
  const results=[];let workspaceReleased=true;
  try{
   const p=validate(payload);
-  async function adb(args,timeout=15000){
-   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout},{...options,progress:args.some(x=>x==='cat'||x==='dumpsys')?undefined:options.progress,nonInterruptible:true});
+  async function adb(args,timeout=15000,outputLimit=65536){
+   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout,max_output_bytes:outputLimit},{...options,progress:args.some(x=>x==='cat'||x==='dumpsys')?undefined:options.progress,nonInterruptible:true});
    let parsed;try{parsed=JSON.parse(r.stdout);}catch{fail('adb_failed');}
    workspaceReleased=workspaceReleased&&parsed.workspaceReleased===true;
    const info=r.commandResult||{};
@@ -59,7 +59,7 @@ async function execute(payload,options,run){
    const temp='/sdcard/codex-bridge-'+crypto.randomUUID()+'.xml';
    await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
    let xml='',cleanupFailed=false;
-   try{xml=await adb(['-s',target,'shell','cat',temp]);}
+   try{xml=await adb(['-s',target,'shell','cat',temp],15000,524288);}
    finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{cleanupFailed=true;workspaceReleased=false;}}
    if(cleanupFailed)fail('cleanup_uncertain');
    const nodes=[];
