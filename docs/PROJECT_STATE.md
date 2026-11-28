@@ -9,7 +9,7 @@
 - **Slot validado:** A
 - **Worker validado:** uma única geração
 - **Recovery UX:** `bridge-reboot`
-- **Próxima frente:** ativar o retorno automático do navegador no Poco e validar o fluxo fim a fim
+- **Próxima frente:** integrar o reboot tipado acionado pelo GitHub, configurar o segredo da fila e validar no Poco o retorno automático do navegador
 
 ## Evidência do marco de recovery
 
@@ -27,6 +27,8 @@ O SHA implantado nessa validação foi `218cb2fd3a6c74489677517d61c8fe3c0fac1af7
 - GitHub Actions como validação padrão de desenvolvimento.
 
 ## Pendências conhecidas
+
+- Reboot remoto em preparação: instrução `bridge_control=reboot` e workflow de notificação para mudanças de runtime na `main`. Ainda requer CI, segredo `CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY` no GitHub e E2E no Poco.
 
 - PR #69 (`b8088e5`) integrou a retomada após falha e a leitura de página com retorno ao ChatGPT em até 60 segundos sem progresso. A CI passou; ainda falta ativar a versão no Poco e validar no Android.
 - O worker observado no Termux permaneceu vivo, mas não reivindicou a tarefa de navegador depois da falha anterior; a tentativa parada foi cancelada. A ativação da correção requer reinício A/B controlado (`bridge reboot`) antes de novas tarefas.

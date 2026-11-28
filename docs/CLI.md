@@ -54,6 +54,10 @@ Depois desse bootstrap, o operador deve preferir a CLI `bridge`. Scripts novos d
 - segredos/configuração local permanecem fora do repositório;
 - CI valida o código, mas Android/Termux/ADB continuam exigindo validação E2E real quando aplicável.
 
+## Atualização pelo GitHub
+
+Quando mudanças do worker, do supervisor ou do recovery entram na `main`, o workflow `worker-update-notify` cria uma tarefa tipada de reboot para o worker. O supervisor conclui a tarefa ativa e executa o recovery A/B. O workflow requer o segredo de repositório `CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY`.
+
 ## Fluxo recomendado
 
 Operação normal:

@@ -1,0 +1,68 @@
+name: Request Termux worker reboot
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'autostart/**'
+      - 'executors/**'
+      - 'recovery/**'
+      - 'runtime/**'
+      - 'supabase-worker.js'
+      - 'remote-worker.js'
+      - 'worker.js'
+      - 'task-activity.js'
+      - 'task-display.js'
+      - 'task-progress.js'
+      - 'task-tts.js'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: termux-worker-runtime-update
+  cancel-in-progress: true
+jobs:
+  enqueue-reboot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Queue a typed recovery request
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto');
+          const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          const sha = process.env.COMMIT_SHA;
+          if (!key || !/^[a-f0-9]{40}$/i.test(sha || '')) {
+            throw new Error('Configure CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY and verify the commit SHA.');
+          }
+          const bytes = crypto.createHash('sha256').update('codex-bridge-reboot:' + sha).digest().subarray(0, 16);
+          bytes[6] = (bytes[6] & 0x0f) | 0x50;
+          bytes[8] = (bytes[8] & 0x3f) | 0x80;
+          const hex = bytes.toString('hex');
+          const id = hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+          const url = 'https://pqskisosukkiurddlodw.supabase.co/rest/v1/bridge_tasks?on_conflict=id';
+          const body = {
+            id,
+            project_id: '04c581a1-a7a3-4394-912d-94e63a46ed16',
+            title: 'Ativar worker após atualização ' + sha.slice(0, 7),
+            instruction: JSON.stringify({bridge_control: 'reboot'}),
+            status: 'queued'
+          };
+          fetch(url, {
+            method: 'POST',
+            headers: {
+              apikey: key,
+              Authorization: 'Bearer ' + key,
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=ignore-duplicates,return=minimal'
+            },
+            body: JSON.stringify(body)
+          }).then(async response => {
+            if (!response.ok) throw new Error('Supabase queue rejected the recovery request: HTTP ' + response.status);
+            console.log('Recovery request queued for commit ' + sha.slice(0, 7) + '.');
+          }).catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE

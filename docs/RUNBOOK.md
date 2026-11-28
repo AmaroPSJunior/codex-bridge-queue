@@ -38,6 +38,10 @@ bridge-recover status
 
 Saúde esperada: `phase=healthy`, slot A/B ativo e exatamente um worker global. Para detalhes e garantias, consultar `docs/RECOVERY.md`.
 
+## Recovery solicitado pela fila
+
+Para um restart simples e cooperativo, use a instrução exata `{"bridge_control":"restart"}`. Para aplicar a `main`, validar/promover A/B e reiniciar, use `{"bridge_control":"reboot"}`. O workflow do GitHub cria esse pedido quando mudanças de runtime entram na `main`; requer o segredo `CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY`. Depois, confirme localmente `bridge status` e `bridge --version`.
+
 ## Quando pedir intervenção humana
 
 Somente quando a próxima etapa exigir algo que as ferramentas disponíveis não podem executar com segurança: autenticação/consentimento do usuário, ação física, acesso local não exposto, decisão de produto realmente ambígua ou operação destrutiva sem rollback adequado.

@@ -13,7 +13,8 @@ Para tarefas remotas, GitHub Issues ou Supabase transportam o pedido. O worker n
 - `supabase-worker.js`: consumidor da fila Supabase e orquestração de executores.
 - `remote-worker.js`: transporte GitHub Issues.
 - `executors/`: contratos e executores; políticas de comando e ciclo de vida.
-- `autostart/supabase-launcher.py`: supervisor do worker e lock global.
+- `autostart/supabase-launcher.py`: supervisor do worker e lock global;
+- `.github/workflows/worker-update-notify.yml`: envia pedido tipado de recovery após mudanças de runtime na `main`.
 - `recovery/bridge-recover.py`: controlador independente de atualização/rollback.
 - `recovery/bridge`: interface operacional permanente (`update`, `reboot`, `status`, `repair`).\n- `recovery/bridge-reboot`: implementação compatível de recuperação operacional.
 - `dashboard/`: observabilidade e apresentação.

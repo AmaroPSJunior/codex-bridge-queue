@@ -183,6 +183,8 @@ def supervise(lock_fd):
     while True:
         try:
             controller.tick()
+            if controller.shutdown_requested:
+                return
             if controller.active is None and controller.child.poll() is not None:
                 runtime = time.time() - worker_started_at
                 if runtime >= 60:
@@ -205,10 +207,20 @@ def supervise(lock_fd):
         time.sleep(1)
 
 
+def launch_recovery():
+    script = Path.home() / '.local' / 'bin' / 'bridge-reboot'
+    info = script.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or not info.st_mode & 0o111):
+        raise RuntimeError('Recovery command unavailable or unsafe')
+    subprocess.Popen([str(script)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 class SupervisorControl:
     """Local durable control plane; never kills a worker without its drain ACK."""
-    def __init__(self, root, start, clock=time.time):
-        self.root, self.start, self.clock = root, start, clock
+    def __init__(self, root, start, clock=time.time, reboot=launch_recovery):
+        self.root, self.start, self.clock, self.reboot = root, start, clock, reboot
         self.directory = root / 'supabase-state/control'
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         info = self.directory.lstat()
@@ -216,6 +228,7 @@ class SupervisorControl:
             raise RuntimeError('Unsafe control directory')
         self.child = None
         self.active = None
+        self.shutdown_requested = False
         # An interrupted transition is not replayed blindly after supervisor crash.
         for file in self.requests():
             record = self.read(file)
@@ -263,7 +276,7 @@ class SupervisorControl:
                 r = self.read(file)
                 if r.get('status') != 'requested':
                     continue
-                if r.get('id') != file.stem or r.get('version') != 1 or r.get('command') != 'restart':
+                if r.get('id') != file.stem or r.get('version') != 1 or r.get('command') not in ('restart', 'reboot'):
                     self.write(file, {**r, 'status': 'rejected'})
                     continue
                 if self.child is None or self.child.poll() is not None:
@@ -324,6 +337,17 @@ class SupervisorControl:
             self.active = None
             return  # A spawned worker might already have claimed a task.
         if self.clock() < r.get('retry_after', 0):
+            return
+        if r.get('command') == 'reboot':
+            self.write(self.active, {**r, 'status': 'rebooting', 'reboot_epoch': self.clock()})
+            try:
+                self.reboot()
+            except Exception:
+                self.write(self.active, {**r, 'status': 'needs_review', 'reason': 'recovery_launch_failed'})
+                self.active = None
+                return
+            self.active = None
+            self.shutdown_requested = True
             return
         if r.get('launch_attempts', 0) >= 3:
             self.write(self.active, {**r, 'status': 'needs_review', 'reason': 'launch_attempts_exhausted'})

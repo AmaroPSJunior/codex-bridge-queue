@@ -1,4 +1,4 @@
-# Reiniciar o worker pela fila
+# Reiniciar ou atualizar o worker pela fila
 
 Depois da ativação inicial, peça ao cliente autorizado da fila para criar uma tarefa
 normal em `public.bridge_tasks` com título “Reiniciar worker” e **instruction exata**:
@@ -6,6 +6,14 @@ normal em `public.bridge_tasks` com título “Reiniciar worker” e **instructi
 ```json
 {"bridge_control":"restart"}
 ```
+
+Para aplicar a versão mais nova da branch `main`, validar/promover os slots A/B e reiniciar o worker, use:
+
+```json
+{"bridge_control":"reboot"}
+```
+
+Esse pedido aciona o mesmo recovery completo do comando local `bridge reboot`. O supervisor só o inicia depois da confirmação de publicação, da drenagem do worker e da liberação de recibos/workspace.
 
 Não é uma instrução para a IA executar comandos: o worker reconhece esse envelope
 antes de selecionar executor, fazer Git ou executar ferramentas. Para consultar os
@@ -16,8 +24,8 @@ pedidos (até 20 registros locais por consulta), envie outra tarefa com:
 ```
 
 O primeiro resultado significa **pedido aceito**, não restart já concluído. A consulta
-posterior retorna `requested`, `draining`, `stopping`, `starting`, `acknowledged`, `needs_review`
-ou `rejected`. O ack inclui data UTC. `start` e `stop` ficam reservados e são recusados
+posterior retorna `requested`, `draining`, `stopping`, `starting`, `acknowledged`, `rebooting`, `needs_review`
+ou `rejected`. O ack inclui data UTC. Para `reboot`, o resultado da tarefa confirma o pedido; a recuperação acontece em processo separado. Confirme a versão depois com `bridge status` e `bridge --version`. `start` e `stop` ficam reservados e são recusados
 nesta versão; um futuro canal externo deverá permitir start mesmo com worker parado.
 Não há interpretação de comandos em linguagem natural, shell ou argumentos extras.
 
@@ -28,7 +36,7 @@ sequenceDiagram
   participant F as Fila Supabase
   participant W as Worker
   participant S as Supervisor Python externo
-  F->>W: tarefa de controle restart
+  F->>W: tarefa de controle restart ou reboot
   W->>W: persistir pedido privado usando UUID da tarefa
   W->>F: publicar resultado de aceitação
   W->>F: reler e confirmar resultado publicado
@@ -36,7 +44,12 @@ sequenceDiagram
   W->>W: aguardar recibos e lock; parar novos claims
   W->>S: ready durável com PID e nonce
   S->>W: SIGTERM somente após ready
-  S->>S: aguardar saída; iniciar um novo filho
+  S->>S: aguardar saída observada
+  alt restart
+    S->>S: iniciar novo filho
+  else reboot
+    S->>S: iniciar bridge-reboot independente
+  end
   W->>F: primeira consulta bem-sucedida à fila
   W->>S: boot com geração e PID novos
   S->>S: persistir acknowledged
@@ -68,11 +81,15 @@ que chegou a iniciar e morreu não é repetido automaticamente: pode ter feito c
 não a conclusão de todas as tarefas futuras. Sem polling adicional no Supabase:
 o controle remoto usa os ciclos existentes da fila; o supervisor observa só disco.
 
+## Envio pelo GitHub
+
+O workflow `.github/workflows/worker-update-notify.yml` envia o envelope `reboot` quando uma mudança de runtime entra na `main`. Ele usa o segredo de repositório `CODEX_BRIDGE_SUPABASE_SERVICE_ROLE_KEY` para criar uma tarefa única e idempotente no projeto Codex Bridge. Configure esse segredo no GitHub antes de integrar o workflow; ele não deve aparecer em arquivos ou logs.
+
 ## Segurança e manutenção
 
 Somente quem já tem autorização para inserir tarefas deve criar controles. Nenhum
 grant/RLS foi ampliado, nenhuma chave foi entregue ao cliente, nenhuma migration é
-necessária. A ação permite apenas restart/status, não executar texto arbitrário.
+necessária. As ações permitem apenas restart/reboot/status; nenhum texto arbitrário é interpretado como shell.
 O protocolo local é cooperativo entre processos do mesmo usuário; não é isolamento
 contra código hostil com acesso ao filesystem privado.
 
