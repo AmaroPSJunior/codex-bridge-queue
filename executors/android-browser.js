@@ -31,14 +31,17 @@ function parseAttrs(s){
  return out;
 }
 async function execute(payload,options,run){
- const results=[];
+ const results=[];let workspaceReleased=true;
  try{
   const p=validate(payload);
   async function adb(args,timeout=15000){
-   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout},{...options,nonInterruptible:false});
+   const r=await run({command:'adb',args,cwd:'.',timeout_ms:timeout},{...options,progress:args.includes('cat')?undefined:options.progress,nonInterruptible:true});
    let parsed;try{parsed=JSON.parse(r.stdout);}catch{fail('adb_failed');}
-   if(r.code!==0||parsed.status!=='completed')fail(parsed.error||'adb_failed');
-   results.push(r.commandResult);return r.commandResult.stdout||'';
+   workspaceReleased=workspaceReleased&&parsed.workspaceReleased===true;
+   const info=r.commandResult||{};
+   results.push({exit_code:info.exit_code??null,error_code:info.error_code??null,started_at:info.started_at??null,completed_at:info.completed_at??null});
+   if(r.code!==0||parsed.status!=='completed')fail('adb_failed');
+   return info.stdout||'';
   }
   const list=await adb(['devices','-l']);
   const found=[...list.matchAll(/^((?:\d{1,3}\.){3}\d{1,3}:\d+)\s+device\b.*$/gm)];
@@ -55,13 +58,13 @@ async function execute(payload,options,run){
     await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
     const xml=await adb(['-s',target,'shell','cat',temp]);
     const nodes=[];
-    for(const m of xml.matchAll(/<node\\b([^>]*)\\/?\s*>/g)){
-     const a=parseAttrs(m[1]);if(a['password']==='true'||a['visible-to-user']==='false')continue;
+    for(const m of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
+     const a=parseAttrs(m[1]);if(a.password==='true'||a['visible-to-user']==='false')continue;
      const label=(a.text||a['content-desc']||'').trim();
      if(label)nodes.push({text:label.slice(0,240),bounds:a.bounds||null});
      if(nodes.length>=100)break;
     }
-    return complete(JSON.stringify({model,browser:'com.android.chrome',visible_elements:nodes}),results);
+    return complete(JSON.stringify({model,browser:'com.android.chrome',visible_elements:nodes}),results,workspaceReleased);
    }finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{}}
   }
   if(p.action==='android.browser.open'){
@@ -78,23 +81,22 @@ async function execute(payload,options,run){
     if(p.x>=width||p.y>=height)fail('invalid_coordinates');
     await adb(['-s',target,'shell','input','tap',String(p.x),String(p.y)]);
    }else if(p.action==='android.browser.type'){
-    const text=p.text.replace(/ /g,'%s');
-    await adb(['-s',target,'shell','input','text',text]);
+    await adb(['-s',target,'shell','input','text',p.text.replace(/ /g,'%s')]);
    }else{
     const x=Math.floor(width/2),mid=Math.floor(height/2),delta=Math.max(120,Math.floor(height/4));
     const y1=p.direction==='down'?mid-delta:mid+delta,y2=p.direction==='down'?mid+delta:mid-delta;
     await adb(['-s',target,'shell','input','swipe',String(x),String(y1),String(x),String(y2),'350']);
    }
   }
-  return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results);
+  return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
   const code=['invalid_input','invalid_url','invalid_coordinates','invalid_text','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
-  return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased:results.every(()=>true)}),stderr:''};
+  return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
-function complete(answer,steps){
- const last=steps[steps.length-1]||{};
- const result={exit_code:0,stdout:answer,stderr:'',error_code:null,started_at:steps[0]?.started_at||new Date().toISOString(),completed_at:last.completed_at||new Date().toISOString(),steps};
- return {code:0,executionMode:'command',commandResult:result,stdout:JSON.stringify({status:'completed',answer,error:null,workspaceReleased:true}),stderr:''};
+function complete(answer,steps,released){
+ const first=steps[0]||{},last=steps[steps.length-1]||{};
+ const result={exit_code:0,stdout:answer,stderr:'',error_code:null,started_at:first.started_at||new Date().toISOString(),completed_at:last.completed_at||new Date().toISOString(),steps};
+ return {code:0,executionMode:'command',commandResult:result,stdout:JSON.stringify({status:'completed',answer,error:null,workspaceReleased:released}),stderr:''};
 }
 module.exports={validate,execute};
