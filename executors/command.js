@@ -105,6 +105,7 @@ function envelope(result,released){
  return {code:ok?0:1,executionMode:'command',commandResult:result,stdout:JSON.stringify({status,answer:result.stdout||result.stderr||(ok?'Comando concluído sem saída.':''),error,workspaceReleased:released}),stderr:''};
 }
 function executeCommand(payload,options={}){
+ if(payload&&typeof payload.action==='string'&&payload.action.startsWith('android.browser.'))return require('./android-browser').execute(payload,options,(spec,opts)=>executeValidated(null,opts,spec));
  if(payload&&Object.hasOwn(payload,'action'))return require('./device-actions').execute(payload,options,(spec,opts)=>executeValidated(null,opts,spec));
  return executeValidated(payload,options);
 }
