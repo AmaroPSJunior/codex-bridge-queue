@@ -9,7 +9,7 @@ Tarefas existentes continuam compatíveis. Para operações determinísticas, us
 
 Ações: `adb.connect`, `adb.inspect`, `apk103.download`, `apk103.validate`,
 `app.verify`, `apk103.install`, `app.uninstall`. Apenas IPv4 privado e porta 5555.
-Não há navegação, taps, setters, abertura de activity ou controles automotivos.
+As ações específicas do BYD continuam restritas ao contrato abaixo. O controle do navegador Android do Poco é separado e está descrito em [ANDROID-BROWSER.md](ANDROID-BROWSER.md); ele usa payloads `android.browser.*`, exige modelo esperado e dispositivo ADB único. A primeira versão permite inspecionar elementos de texto visíveis, abrir URLs HTTP(S) explícitas no Chrome, voltar, rolar e tocar em coordenadas. Não transmite capturas de tela e não permite digitar texto. O texto visível da página pode conter dados pessoais e fica no resultado da tarefa no Supabase; use inspeção apenas em páginas que você autoriza compartilhar.
 O endereço deve ser confirmado pelo operador; IP sozinho não autentica um carro.
 ADB depende do pareamento/autorização Android existente.
 
