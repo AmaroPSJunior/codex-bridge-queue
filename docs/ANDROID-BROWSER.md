@@ -4,7 +4,7 @@
 
 O navegador roda no Poco X6 Pro, e o Termux usa o ADB sem fio local já pareado. O worker só deve aceitar ações tipadas e limitadas; não deve receber shell livre nem abrir uma porta pública no celular.
 
-A primeira versão deve permitir consultar o estado do aparelho/navegador e abrir uma URL HTTP(S) explícita no Chrome. Ações de toque, texto, captura visual e envio de conteúdo para fora do aparelho precisam de contratos próprios e validação antes de serem habilitadas. O acesso não deve incluir operações de compra, pagamento, envio de formulários, autenticação ou exclusão sem uma solicitação específica do proprietário.
+A versão inicial permite ler apenas rótulos visíveis e limites de elementos da árvore de acessibilidade, abrir uma URL HTTP(S) explícita no Chrome, voltar, rolar e tocar em coordenadas. Digitação e captura de tela não estão habilitadas. Toques só devem ser pedidos para uma ação específica aprovada pelo proprietário; não usar para concluir compra, pagamento, envio, autenticação ou exclusão sem confirmação específica. A inspeção envia até 100 rótulos visíveis ao resultado da tarefa no Supabase; páginas com dados pessoais não devem ser inspecionadas sem autorização explícita.
 
 ## Restrições de rede e dispositivo
 
