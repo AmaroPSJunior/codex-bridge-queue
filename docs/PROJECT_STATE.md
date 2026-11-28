@@ -8,7 +8,7 @@
 - **Estado observado:** `healthy`
 - **Slot validado:** A
 - **Worker validado:** uma única geração
-- **Recovery UX:** `bridge-reboot`
+- **Recovery UX:** `bridge-reboot` com barra dinâmica por marcos e tempo decorrido
 - **Próxima frente:** integrar o reboot tipado acionado pelo GitHub, configurar o segredo da fila e validar no Poco o retorno automático do navegador
 
 ## Evidência do marco de recovery
@@ -40,3 +40,5 @@ O SHA implantado nessa validação foi `218cb2fd3a6c74489677517d61c8fe3c0fac1af7
 Não transforme este arquivo em um log de eventos. Atualize somente quando um marco, arquitetura, bloqueio ou próximo passo material mudar. Inclua data e evidência verificável. Antes de agir em nova sessão, confirme no GitHub/CI/runtime qualquer dado que possa ter envelhecido.
 
 
+
+- Barra dinâmica de progresso do reboot preparada; falta CI e validação visual no Termux do Poco.

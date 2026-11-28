@@ -3,31 +3,135 @@ set -euo pipefail
 
 RECOVER="$HOME/.local/bin/bridge-recover"
 REPO="https://github.com/AmaroPSJunior/codex-bridge-queue.git"
+JOURNAL="$HOME/.config/codex-bridge/recovery/journal.json"
+STARTED=$SECONDS
+LAST_PHASE=""
+SPIN_INDEX=0
+SPIN=( '|' '/' '-' '\' )
 
-fail(){ printf 'bridge-reboot: %s\n' "$*" >&2; exit 1; }
+fail(){ finish_progress; printf 'bridge-reboot: %s\n' "$*" >&2; exit 1; }
 pids(){ pgrep -f "$1" 2>/dev/null || true; }
 
-[ -x "$RECOVER" ] || fail "bridge-recover não instalado"
+phase_percent() {
+  case "$1" in
+    draining) printf '%s' "$((2 + ${2:-0} * 3))" ;;
+    controller_clone) printf '15' ;;
+    controller_install) printf '22' ;;
+    preparing) printf '25' ;;
+    cloning) printf '32' ;;
+    dependencies) printf '42' ;;
+    checking_node) printf '55' ;;
+    checking_python) printf '62' ;;
+    tests) printf '75' ;;
+    validated) printf '82' ;;
+    promoting) printf '86' ;;
+    starting_worker) printf '90' ;;
+    health_check) printf '95' ;;
+    starting_watchdog) printf '97' ;;
+    healthy) printf '100' ;;
+    *) printf '2' ;;
+  esac
+}
 
-printf '[1/4] Encerrando boot legado, supervisores e workers...\n'
-# A legacy Termux:Boot process may still be sleeping and can relaunch the old
-# checkout after the first drain. Stop any in-flight boot entrypoint first.
+phase_label() {
+  case "$1" in
+    draining) printf 'Parando gerações antigas' ;;
+    controller_clone) printf 'Baixando controlador' ;;
+    controller_install) printf 'Instalando controlador' ;;
+    preparing) printf 'Preparando slot A/B' ;;
+    cloning) printf 'Clonando a versão atual' ;;
+    dependencies) printf 'Instalando dependências' ;;
+    checking_node) printf 'Verificando JavaScript' ;;
+    checking_python) printf 'Verificando Python' ;;
+    tests) printf 'Executando testes do projeto' ;;
+    validated) printf 'Slot validado' ;;
+    promoting) printf 'Promovendo slot' ;;
+    starting_worker) printf 'Iniciando worker' ;;
+    health_check) printf 'Confirmando saúde do worker' ;;
+    starting_watchdog) printf 'Iniciando watchdog' ;;
+    healthy) printf 'Recovery concluído' ;;
+    *) printf 'Preparando recovery' ;;
+  esac
+}
+
+render_progress() {
+  local phase="$1" detail="${2:-}" percent filled bar label elapsed spinner
+  percent="$(phase_percent "$phase" "$detail")"
+  filled=$((percent * 24 / 100))
+  bar=""
+  for ((i=0;i<24;i++)); do
+    if ((i<filled)); then bar+="#"; else bar+="-"; fi
+  done
+  label="$(phase_label "$phase")"
+  elapsed=$((SECONDS-STARTED))
+  spinner="${SPIN[$((SPIN_INDEX % ${#SPIN[@]}))]}"
+  SPIN_INDEX=$((SPIN_INDEX+1))
+  if [ -t 1 ]; then
+    printf '\r\033[2K%s [%s] %3d%%  %s  %02d:%02d' "$spinner" "$bar" "$percent" "$label" "$((elapsed/60))" "$((elapsed%60))"
+  elif [ "$phase" != "$LAST_PHASE" ]; then
+    printf '[%3d%%] %s\n' "$percent" "$label"
+  fi
+  LAST_PHASE="$phase"
+}
+
+finish_progress() {
+  if [ -t 1 ]; then printf '\r\033[2K'; fi
+}
+
+run_with_progress() {
+  local phase="$1" log="$2" status_file="$3"
+  shift 3
+  (
+    set +e
+    "$@" >"$log" 2>&1
+    rc=$?
+    printf '%s\n' "$rc" >"$status_file"
+    exit "$rc"
+  ) &
+  local command_pid=$!
+  while [ ! -f "$status_file" ]; do
+    render_progress "$phase"
+    sleep 1
+  done
+  if wait "$command_pid"; then
+    render_progress "$phase"
+  else
+    finish_progress
+    cat "$log" >&2
+    fail "$(phase_label "$phase") falhou"
+  fi
+}
+
+recovery_phase() {
+  python3 - "$JOURNAL" "$2" <<'PY'
+import json,sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        record=json.load(stream)
+    if float(record.get("at",0)) < float(sys.argv[2]):
+        print("preparing")
+    else:
+        print(record.get("phase","preparing"))
+except (OSError,ValueError,TypeError):
+    print("preparing")
+PY
+}
+
+[ -x "$RECOVER" ] || fail "bridge-recover não instalado"
+printf 'Recovery do Code Bridge\n'
+
+# Drain legacy Termux:Boot and all known supervisor/worker generations.
 for pid in $(pids '[.]termux/boot/20-codex-bridge'); do
   [ "$pid" = "$$" ] || kill -TERM "$pid" 2>/dev/null || true
 done
-# Stop every known supervisor generation first. Killing only its worker lets the
-# supervisor immediately recreate it and races the recovery controller.
 for pattern in '[w]watchdog/watchdog.py --serve' '[c]ontrol-bootstrap\.py' '[s]upabase-launcher\.py' '[s]upabase-worker\.js'; do
   for pid in $(pids "$pattern"); do
     kill -TERM "$pid" 2>/dev/null || true
   done
 done
 
-# Require a stable zero-worker/zero-supervisor window before recovery. This
-# catches boot/legacy supervisors that recreate a worker after the first TERM.
-# Avoid deeply nested command substitutions: verify that every generation exited.
 all_stopped() {
-  for pattern in '[w]atchdog/watchdog.py --serve' '[.]termux/boot/20-codex-bridge' '[c]ontrol-bootstrap\.py' '[s]upabase-launcher\.py' '[s]upabase-worker\.js'; do
+  for pattern in '[w]watchdog/watchdog.py --serve' '[.]termux/boot/20-codex-bridge' '[c]ontrol-bootstrap\.py' '[s]upabase-launcher\.py' '[s]upabase-worker\.js'; do
     if [ -n "$(pids "$pattern")" ]; then return 1; fi
   done
   return 0
@@ -36,26 +140,49 @@ stable=0
 for _ in $(seq 1 45); do
   if all_stopped; then
     stable=$((stable + 1))
+    render_progress draining "$stable"
     [ "$stable" -ge 3 ] && break
   else
     stable=0
-    for pattern in '[w]atchdog/watchdog.py --serve' '[c]ontrol-bootstrap\.py' '[s]upabase-launcher\.py' '[s]upabase-worker\.js'; do
+    for pattern in '[w]watchdog/watchdog.py --serve' '[c]ontrol-bootstrap\.py' '[s]upabase-launcher\.py' '[s]upabase-worker\.js'; do
       for pid in $(pids "$pattern"); do kill -TERM "$pid" 2>/dev/null || true; done
     done
+    render_progress draining 0
   fi
   sleep 1
 done
 [ "$stable" -ge 3 ] || fail "supervisor/worker continua reiniciando; recuperação abortada com segurança"
 
-printf '[2/4] Atualizando controlador independente...\n'
 mkdir -p "$HOME/.cache"
 tmp="$(mktemp -d "$HOME/.cache/bridge-reboot.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
-git clone --quiet --depth=1 --branch main "$REPO" "$tmp/repo"
-python3 "$tmp/repo/recovery/bridge-recover.py" install >/dev/null
+run_with_progress controller_clone "$tmp/controller-clone.log" "$tmp/controller-clone.exit" git clone --quiet --depth=1 --branch main "$REPO" "$tmp/repo"
+run_with_progress controller_install "$tmp/controller-install.log" "$tmp/controller-install.exit" python3 "$tmp/repo/recovery/bridge-recover.py" install
 
-printf '[3/4] Preparando, validando e promovendo slot A/B...\n'
-"$RECOVER" recover
-
-printf '[4/4] Verificando estado final...\n'
+recover_log="$tmp/recover.log"
+recover_exit="$tmp/recover.exit"
+recover_started="$(python3 -c 'import time; print(time.time())')"
+(
+  set +e
+  "$RECOVER" recover >"$recover_log" 2>&1
+  rc=$?
+  printf '%s\n' "$rc" >"$recover_exit"
+  exit "$rc"
+) &
+recover_pid=$!
+while [ ! -f "$recover_exit" ]; do
+  phase="$(recovery_phase "$JOURNAL" "$recover_started")"
+  render_progress "$phase"
+  sleep 1
+done
+if wait "$recover_pid"; then
+  phase="$(recovery_phase "$JOURNAL" "$recover_started")"
+  render_progress "$phase"
+else
+  finish_progress
+  cat "$recover_log" >&2
+  fail "recovery A/B falhou; confira o journal antes de tentar novamente"
+fi
+finish_progress
+cat "$recover_log"
 "$RECOVER" status
