@@ -17,7 +17,7 @@ function validate(p){
  if(p.action==='android.browser.open'){
   if(typeof p.url!=='string'||p.url.length>2048)fail('invalid_url');
   let u;try{u=new URL(p.url);}catch{fail('invalid_url');}
-  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||p.url.includes("'")||/[\\u0000-\\u001f\\u007f]/.test(p.url))fail('invalid_url');
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||p.url.includes("'")||/[\u0000-\u001f\u007f]/.test(p.url))fail('invalid_url');
   p={...p,url:u.href};
  }
  if(p.action==='android.browser.tap'&&(!Number.isSafeInteger(p.x)||!Number.isSafeInteger(p.y)||p.x<0||p.y<0))fail('invalid_coordinates');
