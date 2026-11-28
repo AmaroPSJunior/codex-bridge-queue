@@ -62,7 +62,7 @@ async function inspectChromePage(adb){
  let port=null,clients=[],answer=null,error=null,cleanupFailed=false;
  try{
   const forwarded=await adb(['forward','tcp:0','localabstract:chrome_devtools_remote']);
-  port=Number(forwarded.trim().split(/\\s+/).at(-1));
+  port=Number(forwarded.trim().split(/\s+/).at(-1));
   if(!Number.isInteger(port)||port<1||port>65535)fail('devtools_unavailable');
   const response=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(5000)});
   if(!response.ok)fail('devtools_unavailable');
@@ -75,7 +75,7 @@ async function inspectChromePage(adb){
    let socket;
    try{
     const devtools=new URL(page.webSocketDebuggerUrl);
-    if(!['ws:','wss:'].includes(devtools.protocol)||!/^\\/devtools\\/page\\/[A-Za-z0-9_-]+$/.test(devtools.pathname))continue;
+    if(!['ws:','wss:'].includes(devtools.protocol)||!/^\/devtools\/page\/[A-Za-z0-9_-]+$/.test(devtools.pathname))continue;
     socket=await connectCdp('ws://127.0.0.1:'+port+devtools.pathname);clients.push(socket);
     const state=await socket.send('Runtime.evaluate',{expression:'document.visibilityState',returnByValue:true});
     if(state?.result?.value==='visible')visible.push({page,socket});
