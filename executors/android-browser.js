@@ -1,18 +1,21 @@
 'use strict';
 const crypto=require('node:crypto');
+const CHATGPT_PACKAGE='com.openai.chatgpt';
 function fail(code){const e=new Error(code);e.code=code;throw e;}
 function validate(p){
  if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid_input');
  const allowed={
   'android.browser.inspect':['action'],
   'android.browser.open':['action','url'],
+  'android.browser.read':['action','url'],
+  'android.app.return_chatgpt':['action'],
   'android.browser.back':['action'],
   'android.browser.tap':['action','x','y'],
   'android.browser.scroll':['action','direction']
  };
  const keys=Object.keys(p),shape=allowed[p.action];
  if(!shape||keys.some(k=>!shape.includes(k))||shape.some(k=>!keys.includes(k)))fail('invalid_input');
- if(p.action==='android.browser.open'){
+ if(['android.browser.open','android.browser.read'].includes(p.action)){
   if(typeof p.url!=='string'||p.url.length>2048)fail('invalid_url');
   let u;try{u=new URL(p.url);}catch{fail('invalid_url');}
   if(!['http:','https:'].includes(u.protocol)||u.username||u.password||p.url.includes("'")||/[\u0000-\u001f\u007f]/.test(p.url))fail('invalid_url');
@@ -98,6 +101,41 @@ async function inspectChromePage(adb){
  if(error)throw error;
  return answer;
 }
+async function returnToChatgpt(adb,target){
+ const installed=(await adb(['-s',target,'shell','pm','path',CHATGPT_PACKAGE])).trim();
+ if(!/^package:\/data\/app\//.test(installed))fail('chatgpt_unavailable');
+ await adb(['-s',target,'shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-p',CHATGPT_PACKAGE]);
+ const state=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
+ const foreground=state.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes(CHATGPT_PACKAGE+'/'));
+ if(!foreground)fail('chatgpt_return_failed');
+}
+async function waitForChromeContent(adb,inspect,requireForeground,options={}){
+ const timeoutMs=Number.isSafeInteger(options.idleTimeoutMs)&&options.idleTimeoutMs>0&&options.idleTimeoutMs<=60000?options.idleTimeoutMs:60000;
+ const pollMs=Number.isSafeInteger(options.pollIntervalMs)&&options.pollIntervalMs>0&&options.pollIntervalMs<=5000?options.pollIntervalMs:1000;
+ const now=typeof options.now==='function'?options.now:Date.now;
+ const sleep=typeof options.sleep==='function'?options.sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ let lastProgressAt=now(),previous='';
+ while(now()-lastProgressAt<timeoutMs){
+  try{
+   await requireForeground();
+   const page=await inspect(adb);
+   if(page&&typeof page==='object'){
+    const snapshot=JSON.stringify([page.title||'',page.origin||'',page.text||'']);
+    if(snapshot!==previous){previous=snapshot;lastProgressAt=now();}
+    if(String(page.text||'').trim())return page;
+   }
+  }catch(e){if(e?.code==='cleanup_uncertain')throw e;}
+  const remaining=timeoutMs-(now()-lastProgressAt);
+  if(remaining<=0)break;
+  await sleep(Math.min(pollMs,remaining));
+ }
+ fail('browser_idle_timeout');
+}
+function failedResult(code,steps,released,answer=''){
+ const first=steps[0]||{},last=steps[steps.length-1]||{};
+ const commandResult={exit_code:null,stdout:answer,stderr:'',error_code:code,started_at:first.started_at||new Date().toISOString(),completed_at:last.completed_at||new Date().toISOString(),steps};
+ return {code:1,executionMode:'command',commandResult,stdout:JSON.stringify({status:'failed',answer,error:code,workspaceReleased:released}),stderr:''};
+}
 async function execute(payload,options,run){
  const results=[];let workspaceReleased=true;
  try{
@@ -122,6 +160,24 @@ async function execute(payload,options,run){
    const state=await adb(['-s',target,'shell','dumpsys','activity','activities'],15000,524288);
    const foreground=state.split(/\r?\n/).some(line=>(line.includes('mResumedActivity')||line.includes('topResumedActivity'))&&line.includes('com.android.chrome/'));
    if(!foreground)fail('chrome_not_foreground');
+  }
+  if(p.action==='android.app.return_chatgpt'){
+   await returnToChatgpt(adb,target);
+   return complete(JSON.stringify({model,app:CHATGPT_PACKAGE,returned_to_chatgpt:true}),results,workspaceReleased);
+  }
+  if(p.action==='android.browser.read'){
+   let page=null,operationError=null,returned=false,returnError=null;
+   try{
+    const installed=(await adb(['-s',target,'shell','pm','path','com.android.chrome'])).trim();
+    if(!/^package:\/data\/app\//.test(installed))fail('chrome_unavailable');
+    await adb(['-s',target,'shell','am','start','-a','android.intent.action.VIEW','-d',`'${p.url}'`,'-p','com.android.chrome']);
+    page=await waitForChromeContent(adb,options.inspectPage||inspectChromePage,requireChromeForeground,options);
+   }catch(e){operationError=e;}
+   try{await returnToChatgpt(adb,target);returned=true;}catch(e){returnError=e;}
+   const partial=JSON.stringify({model,browser:'com.android.chrome',...(page||{}),returned_to_chatgpt:returned});
+   if(returnError)return failedResult(returnError.code||'chatgpt_return_failed',results,workspaceReleased,partial);
+   if(operationError)return failedResult(operationError.code||'browser_action_failed',results,workspaceReleased,partial);
+   return complete(JSON.stringify({model,browser:'com.android.chrome',source:'chrome_devtools',...page,returned_to_chatgpt:true}),results,workspaceReleased);
   }
   if(p.action==='android.browser.inspect'){
    await requireChromeForeground();
@@ -169,7 +225,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','browser_page_unavailable','too_many_browser_tabs','devtools_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','browser_page_unavailable','too_many_browser_tabs','devtools_unavailable','adb_failed','browser_idle_timeout','chatgpt_unavailable','chatgpt_return_failed'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
@@ -178,4 +234,4 @@ function complete(answer,steps,released){
  const result={exit_code:0,stdout:answer,stderr:'',error_code:null,started_at:first.started_at||new Date().toISOString(),completed_at:last.completed_at||new Date().toISOString(),steps};
  return {code:0,executionMode:'command',commandResult:result,stdout:JSON.stringify({status:'completed',answer,error:null,workspaceReleased:released}),stderr:''};
 }
-module.exports={validate,execute};
+module.exports={validate,execute,returnToChatgpt,waitForChromeContent};
