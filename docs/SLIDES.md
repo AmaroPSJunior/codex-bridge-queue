@@ -1,4 +1,4 @@
-<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 125fdfe9043556910e28c3fbd97d906cabd5985e65afdf7cfc88c4375df8f531 -->
+<!-- Gerado por npm run docs:generate; não editar. Fonte: docs/model.json. SHA256: 42c1a74fdb199e33d8c5febf12bd965c110b9df9c9986023d6365721948aa6ea -->
 # Sua ponte entre ChatGPT e o Termux
 
 Uma explicação prática, sem precisar conhecer programação.
