@@ -98,3 +98,8 @@ não conecta ao Supabase. Não há fallback automático de command para agent.
 O modo `plan` usa `plan_payload` no Supabase e executa etapas validadas em ordem, sem provider de IA. A gramática é fechada: `write_file`, `delete_file` e `run_command`. Caminhos absolutos, traversal, symlinks e arquivos sensíveis são recusados. `run_command` continua sujeito à política `safe-command`.
 
 A política aceita retry limitado a 3, checkpoint privado, resume e rollback de arquivos alterados. O resultado estruturado fica em `plan_result`, incluindo tentativas, `resumed` e `rolled_back`. O supervisor também possui reinício automático limitado e para ao esgotar o orçamento, evitando crash loop.
+
+
+## Auto-continue após falha
+
+A configuração local opcional `autocontinue.json` limita quantas tarefas o worker pode processar sem intervenção. Uma tarefa que termina em `failed` é registrada, mas não bloqueia tarefas independentes que já estejam na fila; o worker nunca repete automaticamente a tarefa que falhou. A pausa automática ocorre ao atingir `max_tasks`, preservando o limite configurado. Um estado legado bloqueado por falha é liberado ao iniciar a nova versão somente quando ainda há orçamento; estado corrompido continua falhando fechado.
