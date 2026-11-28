@@ -1,6 +1,5 @@
 'use strict';
 const crypto=require('node:crypto');
-const MAX_TEXT=120;
 function fail(code){const e=new Error(code);e.code=code;throw e;}
 function validate(p){
  if(!p||typeof p!=='object'||Array.isArray(p))fail('invalid_input');
@@ -9,7 +8,6 @@ function validate(p){
   'android.browser.open':['action','url'],
   'android.browser.back':['action'],
   'android.browser.tap':['action','x','y'],
-  'android.browser.type':['action','text'],
   'android.browser.scroll':['action','direction']
  };
  const keys=Object.keys(p),shape=allowed[p.action];
@@ -21,7 +19,6 @@ function validate(p){
   p={...p,url:u.href};
  }
  if(p.action==='android.browser.tap'&&(!Number.isSafeInteger(p.x)||!Number.isSafeInteger(p.y)||p.x<0||p.y<0))fail('invalid_coordinates');
- if(p.action==='android.browser.type'&&(typeof p.text!=='string'||p.text.length<1||p.text.length>MAX_TEXT||!/^[A-Za-z0-9@._+ -]+$/.test(p.text)))fail('invalid_text');
  if(p.action==='android.browser.scroll'&&!['up','down'].includes(p.direction))fail('invalid_direction');
  return p;
 }
@@ -90,7 +87,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_text','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
