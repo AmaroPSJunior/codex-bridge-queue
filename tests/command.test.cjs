@@ -93,3 +93,9 @@ for(const reason of ['timeout','cancelled'])test('irreversible command '+reason+
  assert.equal(JSON.parse(result.stdout).workspaceReleased,false);
  m.child.emit('close',0);assert.equal(JSON.parse(result.stdout).workspaceReleased,false);
 });
+
+test('Android browser input and fixed Termux action use their typed executor',()=>{
+ assert.deepEqual(validate({action:'android.browser.input',text:'Amaro',key:'Enter'}),{action:'android.browser.input',text:'Amaro',key:'Enter'});
+ assert.deepEqual(validate({action:'android.termux.run_amaro'}),{action:'android.termux.run_amaro'});
+ assert.throws(()=>validate({action:'android.termux.run_amaro',command:'echo unsafe'}));
+});
