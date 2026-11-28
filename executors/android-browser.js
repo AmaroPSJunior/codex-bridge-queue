@@ -58,9 +58,10 @@ async function execute(payload,options,run){
    if(!/^package:\/data\/app\//.test(chrome))fail('chrome_unavailable');
    const temp='/sdcard/codex-bridge-'+crypto.randomUUID()+'.xml';
    await adb(['-s',target,'shell','uiautomator','dump',temp],20000);
-   let xml='';
+   let xml='',cleanupFailed=false;
    try{xml=await adb(['-s',target,'shell','cat',temp]);}
-   finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{}}
+   finally{try{await adb(['-s',target,'shell','rm','-f',temp]);}catch{cleanupFailed=true;workspaceReleased=false;}}
+   if(cleanupFailed)fail('cleanup_uncertain');
    const nodes=[];
    for(const m of xml.matchAll(/<node\b([^>]*)\/?\s*>/g)){
     const a=parseAttrs(m[1]);if(a.password==='true'||a['visible-to-user']==='false')continue;
@@ -93,7 +94,7 @@ async function execute(payload,options,run){
   }
   return complete(JSON.stringify({model,browser:'com.android.chrome',action:p.action,completed:true}),results,workspaceReleased);
  }catch(e){
-  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
+  const code=['invalid_input','invalid_url','invalid_coordinates','invalid_direction','multiple_devices','device_unavailable','device_identity_mismatch','chrome_unavailable','screen_size_unavailable','chrome_not_foreground','cleanup_uncertain','adb_failed'].includes(e.code)?e.code:'browser_action_failed';
   return {code:1,executionMode:'command',commandResult:{exit_code:null,stdout:'',stderr:'',error_code:code,steps:results},stdout:JSON.stringify({status:'failed',answer:'',error:code,workspaceReleased}),stderr:''};
  }
 }
